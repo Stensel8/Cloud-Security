@@ -1,0 +1,83 @@
+name: OpenTofu
+
+# Week 3, opdracht 3.3: immutable infrastructure. Elke wijziging in opentofu/ (main.tf, bastion.tf - dus
+# NIET opentofu/rds-bootstrap/, dat draait los en maar één keer, zie week-1/README.md) rolt een schone
+# deployment uit. Op een pull request alleen plan, zodat een foute wijziging opvalt vóór de merge.
+# Draait op OpenTofu (de open-source fork van Terraform), niet op HashiCorp Terraform zelf.
+#
+# Forgejo-vertaling van .github/workflows/opentofu.yml: de aws-actions/action configureert geen
+# credentials meer maar zet ze rechtstreeks in de omgeving (AWS_ACCESS_KEY_ID en co.) - de AWS-provider
+# pikt die uit zijn standaard credential chain, met hetzelfde effect. De tofu-binary komt vastgepind
+# (versie@sha256) uit de GitHub-release in plaats van uit de setup-action; Renovate (Patchbot) houdt
+# de pin bij via de custom manager in renovate.json. De secrets moeten ook op opencommit.eu in de
+# repository-instellingen staan.
+on:
+  push:
+    branches: [uitwerkingen]
+    paths: ["opentofu/*.tf"]
+  pull_request:
+    paths: ["opentofu/*.tf"]
+  workflow_dispatch:
+
+jobs:
+  opentofu:
+    runs-on: ubuntu-latest
+    container: docker.io/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+    defaults:
+      run:
+        working-directory: opentofu
+    # TF_VAR_* i.p.v. losse -var-vlaggen: OpenTofu pikt deze automatisch op voor elke tofu-aanroep hieronder.
+    # Moeten exact overeenkomen met de echte waardes in terraform.tfvars (niet gecommit) - anders probeert
+    # een CI-apply de live infrastructuur te "repareren" naar lege/foute waardes. lab_profile staat er bewust
+    # niet bij: die heeft nu een default van null (zie variables.tf), zodat de AWS-provider in CI gewoon de
+    # credentials hieronder gebruikt in plaats van een hier niet-bestaand named profile te zoeken.
+    #
+    # AWS_* vervangt aws-actions/configure-aws-credentials: de provider vindt ze in zijn standaard
+    # credential chain. De session token hoort erbij: Learner Lab geeft tijdelijke credentials.
+    env:
+      TF_VAR_sshkey: ${{ secrets.SSHKEY }}
+      TF_VAR_my_ip: ${{ secrets.MY_IP }}
+      TF_VAR_db_vpc_id: ${{ secrets.DB_VPC_ID }}
+      TF_VAR_db_route_table_id: ${{ secrets.DB_ROUTE_TABLE_ID }}
+      TF_VAR_rds_endpoint: ${{ secrets.RDS_ENDPOINT }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      AWS_DEFAULT_REGION: us-east-1
+    steps:
+      - name: Broncode ophalen
+        working-directory: ${{ github.workspace }}
+        run: |
+          apk add --no-cache git unzip
+          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git init -q .
+          git remote add origin "https://opencommit.eu/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$ref"
+          git checkout --detach FETCH_HEAD
+
+      - name: OpenTofu-binary installeren (vastgepind op versie en sha256)
+        working-directory: ${{ github.workspace }}
+        run: |
+          TOFU="1.13.2@sha256:723bebb0df8411daff1e5fc3862e28ff5581fe5634087f4c29a9aa41d78208b5"
+          version="${TOFU%@*}"
+          wget -q "https://github.com/opentofu/opentofu/releases/download/v${version}/tofu_${version}_linux_amd64.zip"
+          echo "${TOFU#*@}  tofu_${version}_linux_amd64.zip" | sha256sum -c
+          unzip -q "tofu_${version}_linux_amd64.zip" -d /usr/local/bin tofu
+          tofu version
+
+      # bucket komt uit een secret, niet uit backend.hcl (dat is lokaal en gitignored, zie main.tf) - zonder
+      # -backend-config hangt deze stap in CI op een input-prompt die nooit beantwoord wordt (geen tty).
+      - name: OpenTofu init
+        run: tofu init -input=false -backend-config="bucket=${{ secrets.TF_STATE_BUCKET }}"
+
+      - name: OpenTofu plan
+        run: tofu plan -input=false
+
+      # Alleen op uitwerkingen daadwerkelijk toepassen, zodat een pull request nooit ongemerkt infrastructuur aanpast.
+      # continue-on-error: de apply raakt hier altijd de bewuste, verwachte iam:CreateRole AccessDenied (een
+      # student mag in de Learner Lab geen eigen IAM-rollen aanmaken, zie week-2/README.md 2.1) - dat is geen
+      # pipeline-fout, dus laat de job niet rood uitslaan op precies dat punt dat de opdracht wil laten zien.
+      - name: OpenTofu apply
+        if: github.ref == 'refs/heads/uitwerkingen'
+        continue-on-error: true
+        run: tofu apply -input=false -auto-approve

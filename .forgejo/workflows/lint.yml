@@ -1,0 +1,60 @@
+name: Lint
+
+# ShellCheck voor de shell-scripts (setup/lab-login.sh) en Hadolint voor de
+# Dockerfiles, als Forgejo-tegenhanger van lint.yml: de SARIF-upload naar het
+# Security-tabblad blijft achter op GitHub, de bevindingen staan hier in de
+# log. Faalt de pipeline niet op Hadolint-bevindingen: dit is linting, geen
+# policy-gate (net als op GitHub, waar hadolint met no-fail draait).
+# ShellCheck faalt wél, op fouten in het script zelf.
+#
+# Elke job draait in een container met de linter erin; de alpine-images hebben
+# git nodig voor het ophalen van de broncode en installeren dat ter plekke.
+
+on:
+  push:
+    branches: [uitwerkingen]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    container: docker.io/koalaman/shellcheck-alpine:stable@sha256:267bcb337f0fc1ff95b8670ee44fe9bfcb0306a922fadbdf5d54df094a0060ac
+    steps:
+      - name: Broncode ophalen
+        working-directory: ${{ github.workspace }}
+        run: |
+          apk add --no-cache git
+          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git init -q .
+          git remote add origin "https://opencommit.eu/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$ref"
+          git checkout --detach FETCH_HEAD
+
+      - run: shellcheck setup/lab-login.sh
+
+  hadolint:
+    name: Hadolint
+    runs-on: ubuntu-latest
+    container: docker.io/hadolint/hadolint:2.12.0-alpine@sha256:3c206a451cec6d486367e758645269fd7d696c5ccb6ff59d8b03b0e45268a199
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            dockerfile: backend/Dockerfile
+          - name: frontend
+            dockerfile: frontend/Dockerfile
+    steps:
+      - name: Broncode ophalen
+        working-directory: ${{ github.workspace }}
+        run: |
+          apk add --no-cache git
+          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git init -q .
+          git remote add origin "https://opencommit.eu/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$ref"
+          git checkout --detach FETCH_HEAD
+
+      - run: hadolint --no-fail ${{ matrix.dockerfile }}

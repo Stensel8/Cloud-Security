@@ -1,0 +1,61 @@
+name: Build
+
+# CI op opencommit.eu. Forgejo leest .forgejo/workflows en laat .github/workflows
+# links liggen zodra deze map bestaat: die blijven van GitHub (CodeQL en de
+# Trivy-scan rapporteren daar in het Security-tabblad), deze build draait hier.
+#
+# Elke job draait in een container met precies de toolchain die hij nodig heeft:
+# op de gedeelde runner is geen Java of Node gegarandeerd aanwezig. De
+# archive-endpoints van de instantie staan uit, dus haalt elke job de broncode
+# zelf op met git. De images staan vast op een digest; Renovate (Patchbot)
+# houdt ze bij via de custom manager in renovate.json.
+
+on:
+  push:
+    branches: [uitwerkingen]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    name: Maven build en tests
+    runs-on: ubuntu-latest
+    container: docker.io/library/eclipse-temurin:25-jdk@sha256:eb239215d8ac266fa3bee3a79b24274dcfb53ce7e762d24d2147685435b1aaec
+    steps:
+      # De eclipse-temurin-image bevat geen git (wel ca-certificates).
+      - name: Broncode ophalen
+        working-directory: ${{ github.workspace }}
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends git
+          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git init -q .
+          git remote add origin "https://opencommit.eu/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$ref"
+          git checkout --detach FETCH_HEAD
+
+      - working-directory: backend
+        run: ./mvnw -B clean verify
+
+  frontend:
+    name: npm lint, tests en build
+    runs-on: ubuntu-latest
+    container: docker.io/library/node:24@sha256:9a870218441ce75f25e49dff2ab2a8eefd47004b77da810b4b51986adf4cffcc
+    steps:
+      # node:24 is op buildpack-deps gebaseerd en heeft git al aan boord.
+      - name: Broncode ophalen
+        working-directory: ${{ github.workspace }}
+        run: |
+          ref="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+          git init -q .
+          git remote add origin "https://opencommit.eu/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "$ref"
+          git checkout --detach FETCH_HEAD
+
+      - working-directory: frontend
+        run: npm ci
+      - working-directory: frontend
+        run: npm run lint
+      - working-directory: frontend
+        run: npm test
+      - working-directory: frontend
+        run: npm run build
