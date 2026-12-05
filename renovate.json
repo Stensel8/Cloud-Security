@@ -1,0 +1,148 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    ":dependencyDashboard"
+  ],
+  "timezone": "Europe/Amsterdam",
+  "forkProcessing": "enabled",
+  "pinDigests": true,
+  "assignees": [
+    "Stensel8"
+  ],
+  "reviewers": [
+    "Stensel8"
+  ],
+  "semanticCommits": "enabled",
+  "automerge": false,
+  "gitIgnoredAuthors": [
+    "forgejo-actions[bot]@noreply.opencommit.eu",
+    "patchbot+no.reply@opencommit.eu"
+  ],
+  "enabledManagers": [
+    "github-actions",
+    "npm",
+    "maven",
+    "terraform",
+    "dockerfile",
+    "docker-compose",
+    "custom.regex"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "prHourlyLimit": 2,
+  "prConcurrentLimit": 5,
+  "minimumReleaseAge": "3 days",
+  "osvVulnerabilityAlerts": true,
+  "configMigration": true,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": [
+      "before 6am on monday"
+    ]
+  },
+  "packageRules": [
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "GitHub Actions",
+      "addLabels": [
+        "github-actions"
+      ]
+    },
+    {
+      "description": "De React-app in frontend/",
+      "matchManagers": [
+        "npm"
+      ],
+      "groupName": "Web interface",
+      "addLabels": [
+        "frontend"
+      ]
+    },
+    {
+      "description": "De Spring Boot-API in backend/ (pom.xml)",
+      "matchManagers": [
+        "maven"
+      ],
+      "groupName": "Maven dependencies",
+      "addLabels": [
+        "maven"
+      ]
+    },
+    {
+      "description": "De .tf-bestanden in opentofu/",
+      "matchManagers": [
+        "terraform"
+      ],
+      "groupName": "OpenTofu",
+      "addLabels": [
+        "opentofu"
+      ]
+    },
+    {
+      "description": "De Dockerfiles en de services in compose.yml",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose"
+      ],
+      "groupName": "Container images",
+      "addLabels": [
+        "container"
+      ]
+    },
+    {
+      "description": "De vastgepinde versies in de Forgejo-workflows: de CI-container images en de OpenTofu-binary",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "groupName": "CI tooling versions",
+      "addLabels": [
+        "ci"
+      ]
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "De CI-container images in .forgejo/workflows, vastgepind op een digest",
+      "managerFilePatterns": [
+        "/^\\.forgejo/workflows/.*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "container: (?<depName>\\S+):(?<currentValue>\\S+)@(?<currentDigest>sha256:[0-9a-f]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "De OpenTofu-binary in de OpenTofu-workflow: de versie en de sha256 van de release",
+      "managerFilePatterns": [
+        "/^\\.forgejo/workflows/.*\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "TOFU=\"(?<currentValue>[\\d.]+)@sha256:(?<currentDigest>[0-9a-f]{64})\""
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "depNameTemplate": "opentofu/opentofu",
+      "extractVersionTemplate": "^v?(?<version>.*)$"
+    },
+    {
+      "customType": "regex",
+      "description": "De maven-wrapper in backend/.mvn/wrapper: de Maven-versie in distributionUrl (github-actions heeft hiervoor geen manager)",
+      "managerFilePatterns": [
+        "/(^|/)maven-wrapper\\.properties$/"
+      ],
+      "matchStrings": [
+        "distributionUrl=.*/org/apache/maven/apache-maven/(?<currentValue>[\\d.]+)/"
+      ],
+      "datasourceTemplate": "maven",
+      "registryUrlsTemplate": [
+        "https://repo.maven.apache.org/maven2"
+      ],
+      "depNameTemplate": "org.apache.maven:apache-maven"
+    }
+  ]
+}
